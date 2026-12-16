@@ -74,6 +74,10 @@ ssh root@172.16.52.1 "ls -la /root/payloads/recon/access_point/hidden_network_re
 
 I worked out the attack and the whole flow on a real engagement and tested every part of it on my own gear before it went anywhere near this repo. I had an AI assistant help with the boilerplate and with checking command syntax against the Pager's own tooling, but the design, the scope, and the on-hardware testing are mine.
 
+## Support
+
+If something here saved you time on a job, you can throw a few bucks my way: https://buymeacoffee.com/dagromflomite
+
 ## Legal
 
 This transmits deauthentication and disassociation frames and captures WPA handshakes. Run it only against networks you own or have written authorization to test. What you do with it is on you.
