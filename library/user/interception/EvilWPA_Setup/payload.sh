@@ -3,7 +3,7 @@
 # Description: Set up Evil WPA from one menu. Clone a nearby AP's name or pick from the SSID pool, set the WPA type, passphrase, BSSID and hidden, then start a WPA AP that stays on and saves handshakes to /root/loot/handshakes/. Uses the Pager's own MAC by default; MAC spoofing is optional. Turn it off in Settings.
 # Author: DaGromflomite
 # Version: 1.0
-# Category: user/interception
+# Category: interception
 
 IFACE="wlan0wpa"
 RECON_DB="file:/root/recon/recon.db?mode=ro&immutable=1"
