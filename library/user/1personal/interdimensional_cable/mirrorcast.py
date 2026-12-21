@@ -1355,7 +1355,7 @@ def dial_youtube(ip, port, video, app_url=""):
     return {"status": status, "http": status, "video": vid, "method": "dial-youtube"}
 
 
-def dlna_play(ip, port, url, control_url=""):
+def dlna_play(ip, port, url, control_url="", max_vol=False):
     if not control_url:
         return {"status": 0, "error": "no AVTransport control URL"}
     if control_url.startswith("http://") or control_url.startswith("https://"):
@@ -1390,6 +1390,28 @@ def dlna_play(ip, port, url, control_url=""):
                                          headers={"Content-Type": "text/xml; charset=\"utf-8\"",
                                                   "SOAPACTION": "\"urn:schemas-upnp-org:service:AVTransport:1#Play\""},
                                          timeout=6)
+    if max_vol:
+        # Best-effort max volume via RenderingControl. Most devices expose it at
+        # the same path with AVTransport->RenderingControl, so derive it from the
+        # control URL we already have.
+        rc = control_url.replace("AVTransport", "RenderingControl")
+        if rc != control_url:
+            rc_target = rc if rc.startswith("http") else "http://%s:%d%s" % (ip, port, rc if rc.startswith("/") else "/" + rc)
+            vol = ("""<?xml version="1.0" encoding="utf-8"?>
+<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"
+ s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">
+<s:Body>
+<u:SetVolume xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1">
+<InstanceID>0</InstanceID><Channel>Master</Channel><DesiredVolume>100</DesiredVolume>
+</u:SetVolume>
+</s:Body></s:Envelope>""")
+            try:
+                http_request(rc_target, method="POST", body=vol.encode("utf-8"),
+                             headers={"Content-Type": "text/xml; charset=\"utf-8\"",
+                                      "SOAPACTION": "\"urn:schemas-upnp-org:service:RenderingControl:1#SetVolume\""},
+                             timeout=4)
+            except Exception:
+                pass
     return {"status": status, "play_status": status2,
             "body": decode_text(body, 512), "play_body": decode_text(body2, 256)}
 
@@ -1498,7 +1520,7 @@ def send_cast(sock, source, dest, namespace, payload):
     sock.sendall(struct.pack(">I", len(msg)) + msg)
 
 
-def castv2_play(ip, port, url, content_type="video/mp4"):
+def castv2_play(ip, port, url, content_type="video/mp4", max_vol=False):
     try:
         import ssl
     except Exception as exc:
@@ -1549,6 +1571,11 @@ def castv2_play(ip, port, url, content_type="video/mp4"):
                 "contentType": content_type,
             },
         })
+        if max_vol:
+            # Un-mute and slam the receiver volume to max.
+            send_cast(sock, "sender-0", "receiver-0", RECEIVER_NS,
+                      {"type": "SET_VOLUME", "requestId": 4,
+                       "volume": {"level": 1.0, "muted": False}})
         # Give the receiver a moment and capture the media status.
         result = {"status": 1, "transport": transport, "media": []}
         end = time.time() + 3
@@ -1752,7 +1779,7 @@ def youtube_id(s):
     return s.rstrip("/").split("/")[-1].split("?")[0].split("&")[0]
 
 
-def roku_youtube(ip, video, app_id="837"):
+def roku_youtube(ip, video, app_id="837", max_vol=False):
     """Launch YouTube on a Roku and auto-play a video via its ECP deep-link.
 
     Verified working format: POST /launch/837?contentId=<id>&mediaType=video
@@ -1781,6 +1808,14 @@ def roku_youtube(ip, video, app_id="837"):
     if b"not allowed" in (body or b"").lower():
         return {"status": 0, "error": "ECP Limited mode (Roku locked)",
                 "method": "roku", "http": status}
+    if max_vol and _is2xx(status):
+        # Roku TVs: ramp the volume up. (No effect on Roku sticks that rely on
+        # the TV's own volume/CEC.)
+        for _ in range(20):
+            try:
+                http_request(base + "/keypress/VolumeUp", method="POST", body=b"", timeout=2)
+            except Exception:
+                break
     return {"status": 1 if _is2xx(status) else 0, "http": status,
             "video": vid, "method": "roku"}
 
@@ -1792,13 +1827,14 @@ def push_entry(entry, args):
     target_ip = entry.get("ip")
     port = safe_int(entry.get("port"), 0)
     yt = getattr(args, "youtube", "") or ""
+    mv = bool(getattr(args, "max_volume", False))
     if args.dry_run:
         return {"status": 0, "dry_run": True, "ok": True,
                 "would_send": kind, "ip": target_ip, "port": port}
     try:
         if kind == "chromecast":
             res = castv2_play(target_ip, port or CASTV2_PORT, args.url,
-                              args.content_type or guess_content_type(args.url))
+                              args.content_type or guess_content_type(args.url), mv)
         elif kind == "airplay":
             res = airplay_play(target_ip, port or AIRPLAY_PORT, args.url)
         elif kind == "dial":
@@ -1809,9 +1845,9 @@ def push_entry(entry, args):
                                   entry.get("app_url", ""))
         elif kind == "dlna":
             res = dlna_play(target_ip, port or 80, args.url,
-                            entry.get("control_url", ""))
+                            entry.get("control_url", ""), mv)
         elif kind == "roku":
-            res = roku_youtube(target_ip, yt or args.url)
+            res = roku_youtube(target_ip, yt or args.url, max_vol=mv)
         else:
             res = {"status": 0, "error": "unsupported type"}
     except Exception as exc:
@@ -2100,6 +2136,61 @@ def mode_serve(args):
 # entry point
 # ---------------------------------------------------------------------------
 
+def wol_packet(mac):
+    """Build a Wake-on-LAN magic packet for a MAC (6x 0xFF + 16x the MAC)."""
+    clean = mac.replace(":", "").replace("-", "").strip()
+    mac_bytes = bytes.fromhex(clean)
+    return b"\xff" * 6 + mac_bytes * 16
+
+
+def mode_wake(args):
+    """Wake sleeping-but-networked devices: find MACs on the local /24 and send
+    them Wake-on-LAN magic packets, so WoL-armed devices power on before a cast.
+    This only powers devices ON (a signal they opt into); it disrupts nothing."""
+    import subprocess
+    ip = interface_ip(args.iface)
+    base = ".".join(ip.split(".")[:3])
+    macs = {}
+    # Prefer an active ARP sweep (finds devices still answering in standby).
+    try:
+        out = subprocess.run(["arp-scan", "-I", args.iface, "-q", "-N", "-t", "200",
+                              "%s.0/24" % base], capture_output=True, text=True,
+                             timeout=35).stdout
+        for line in out.splitlines():
+            p = line.split()
+            if len(p) >= 2 and p[0].count(".") == 3 and p[1].count(":") == 5:
+                macs[p[1].lower()] = p[0]
+    except Exception:
+        pass
+    # Also fold in the kernel ARP cache.
+    try:
+        with open("/proc/net/arp") as f:
+            for line in f.readlines()[1:]:
+                c = line.split()
+                if len(c) >= 4 and c[3].count(":") == 5 and c[3] != "00:00:00:00:00:00":
+                    macs.setdefault(c[3].lower(), c[0])
+    except Exception:
+        pass
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+    bcast = "%s.255" % base
+    n = 0
+    for mac in macs:
+        try:
+            pkt = wol_packet(mac)
+        except Exception:
+            continue
+        for dest in (("255.255.255.255", 9), (bcast, 9), (bcast, 7)):
+            try:
+                sock.sendto(pkt, dest)
+            except OSError:
+                pass
+        n += 1
+    sock.close()
+    print("WoL sent to %d device(s) on %s.0/24" % (n, base), flush=True)
+    return 0
+
+
 def add_common(parser):
     parser.add_argument("--iface", default="wlan0open", help="interface to use")
     parser.add_argument("--loot", default="/root/loot/mirrorcast", help="loot directory")
@@ -2149,6 +2240,7 @@ def main():
     p_p.add_argument("--control-url", default="")
     p_p.add_argument("--content-type", default="")
     p_p.add_argument("--youtube", default="", help="YouTube link/id to play on a Roku target")
+    p_p.add_argument("--max-volume", action="store_true", help="slam the device volume to max")
     p_p.add_argument("--dry-run", action="store_true")
 
     p_v = sub.add_parser("serve", help="serve a local file over HTTP for LAN streaming")
@@ -2156,6 +2248,9 @@ def main():
     p_v.add_argument("--dir", required=True, help="media directory to serve from")
     p_v.add_argument("--file", required=True, help="file name within --dir to expose")
     p_v.add_argument("--port", type=int, default=8000)
+
+    p_wk = sub.add_parser("wake", help="Wake-on-LAN: wake sleeping devices on the LAN")
+    add_common(p_wk)
 
     args = parser.parse_args()
 
@@ -2179,6 +2274,8 @@ def main():
         sys.exit(mode_push(args))
     elif args.mode == "serve":
         sys.exit(mode_serve(args))
+    elif args.mode == "wake":
+        sys.exit(mode_wake(args))
     else:
         parser.print_help()
 

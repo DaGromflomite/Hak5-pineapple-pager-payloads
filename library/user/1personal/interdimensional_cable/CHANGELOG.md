@@ -1,0 +1,42 @@
+# Changelog — Interdimensional Cable/Audio & mirrorcast+ cast-blast
+
+Features added this build (both payloads share the engine, mirrorcast.py):
+
+## Casting
+- **Local-file streaming** — Pager hosts the file over HTTP with Range (206)
+  support so Chromecast/DLNA/AirPlay stream it with no internet.
+- **Roku via YouTube** — ECP deep-link `POST /launch/837?contentId=<id>&mediaType=video`,
+  with a Home keypress first so it re-launches and plays reliably (requires the
+  Roku's "Control by mobile apps" = Permissive).
+- **Fire TV / generic DIAL** — best-effort YouTube launch (`v=<id>` to the DIAL app).
+- **DLNA control-URL fix** — scan handoff switched to a 0x1f delimiter so an empty
+  app_url no longer swallows the AVTransport control URL (bash whitespace-IFS bug).
+
+## The blast
+- **Wake-on-LAN** — ARP-sweeps the /24 and sends WoL magic packets before scanning,
+  so sleeping-but-networked devices power on and join. Benign (powers devices on only).
+- **Max volume, all devices** — Chromecast/Nest SET_VOLUME 1.0, DLNA RenderingControl
+  SetVolume 100 (best-effort), Roku VolumeUp burst. Always on, every device, no opt-in.
+- **Convergent fire order** — slowest-starting first (Roku/DIAL) + head start, then
+  Chromecast, then DLNA/AirPlay, each tier fired in parallel.
+- **Per-device report** — PLAYED / BLOCKED: needs pairing / BLOCKED: Roku locked /
+  NO REPLY: timeout, so the run doubles as an exposed-vs-protected map.
+
+## Usability
+- **Saved YouTube links** — pick from `links.txt`, type a new one (optionally save it),
+  or use the default (full-length ad-free rickroll).
+- **Interface by scenario** (Interdimensional Cable) — "network I joined" vs "Pager's
+  own AP" instead of a raw interface list.
+- **Single-file picker fix** — LIST_PICKER now always has >=2 options (Cancel) so a
+  folder with one file no longer closes the payload.
+
+## Confirmed on real hardware
+- LG webOS TV via DLNA — plays the local file, no pairing.
+- TCL Roku TV via YouTube — plays the full ad-free rickroll (Permissive mode).
+
+## Not reachable (documented as protected / out)
+Amazon Echo/Alexa (closed), phones/tablets (senders), Meta/VR (not receivers),
+AirPlay 2 devices (pairing). Stock Windows is a DLNA *server*, not a renderer —
+needs VLC/Kodi/foobar to be a target.
+
+Authorized testing only.

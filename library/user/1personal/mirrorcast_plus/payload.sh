@@ -65,6 +65,8 @@ YT_DEFAULT="https://youtu.be/2qBlE2-WL60"
 LINKSFILE="$MEDIADIR/links.txt"
 BLAST_LEAD_SLOW=4   # head start (s) for Roku/DIAL before the fast devices
 BLAST_LEAD_MED=1    # extra pause (s) before DLNA/AirPlay
+MAXVOL=""          # set to 1 to max volume on every cast target
+BLAST_WAKE_WAIT=6  # seconds to let Wake-on-LAN devices boot before scanning
 
 # === PATHS ===
 SCRIPT_SOURCE="${BASH_SOURCE[0]:-$0}"
@@ -569,6 +571,7 @@ push_one() {
     [ -n "${CAST_APPURL[$index]}" ] && push_args+=(--app-url "${CAST_APPURL[$index]}")
     [ -n "${CAST_CTRL[$index]}" ] && push_args+=(--control-url "${CAST_CTRL[$index]}")
     [ -n "$YT_RAW" ] && push_args+=(--youtube "$YT_RAW")
+    [ -n "$MAXVOL" ] && push_args+=(--max-volume)
     [ "$dry" = "1" ] && push_args+=(--dry-run)
 
     LOG "cyan" "-> ${CAST_KIND[$index]} ${CAST_IP[$index]}:${CAST_PORT[$index]}"
@@ -982,6 +985,7 @@ run_blast() {
     # 2. YouTube link for Roku: pick a saved one, type a new one, or default
     pick_link || { YT_RAW=""; return; }
     yt="$YT_RAW"
+    MAXVOL=1   # directive: every discovered device, max volume, no opt-in
 
     # 3. discovery
     seconds=$(NUMBER_PICKER "Discovery seconds (5-60)" "20")
@@ -994,6 +998,10 @@ run_blast() {
     [ "$seconds" -gt 60 ] && seconds=60
 
     mkdir -p "$LOOTDIR"
+    # Wake sleeping (but networked) devices first, then let them boot.
+    LOG "cyan" "Waking sleeping devices (Wake-on-LAN)..."
+    python3 "$ENGINE" wake --iface "$IFACE" >/dev/null 2>&1
+    sleep "$BLAST_WAKE_WAIT"
     LED CYAN
     if ! collect_scan "$seconds" "Finding every TV..."; then
         LED RED; play_fail
