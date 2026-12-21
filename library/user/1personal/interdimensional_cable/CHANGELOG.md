@@ -1,5 +1,23 @@
 # Changelog — Interdimensional Cable/Audio & mirrorcast+ cast-blast
 
+## v1.3.0 (2026-12-21) — Scan: see the room without casting
+
+The payload now opens on a menu instead of jumping straight to the blast:
+
+- **Scan - show devices, no attack** (highlighted first) — just looks. It finds
+  what's on the network and sends nothing. The TVs and speakers you can actually
+  cast to are listed first, each with what kind of device it is and how it can
+  be cast (a file from the Pager, or for Roku a YouTube video). Everything else
+  it saw — printers, the router, and so on — comes after. Before, one TV could
+  flood the list with its own entries and push the real targets off the bottom;
+  now the targets always come first.
+- **Blast - cast to every device** — the same blast as before, nothing changed.
+- **Exit**.
+
+This is a change to the menu only. The part that does the finding and casting is
+untouched. Scan decides "can be cast to" the same way the blast decides what to
+fire at, so what you see in the scan is what a blast would hit.
+
 ## v1.2.0 (2026-12-21) — Kodi (JSON-RPC) cast target
 
 Adds Kodi as a discovered, castable target (see "Kodi (JSON-RPC)" under

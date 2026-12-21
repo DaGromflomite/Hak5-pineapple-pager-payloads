@@ -30,14 +30,19 @@ See `USER_GUIDE.md` for the plain-English version and the rest of the limits
 ## Flow
 1. **Where are the targets?** — "On a network I joined" (client radio) or
    "Connected to the Pager's own AP" (auto-picks the interface).
-2. **Pick what the file-cast devices play** (Chromecast / DLNA / AirPlay) — a
+2. **Scan or Blast?** — the menu opens on **Scan** (highlighted): it finds what's
+   on the network and sends nothing, listing the TVs and speakers you can cast to
+   first (with what each one is and how it can be cast — a file, or YouTube on a
+   Roku), then everything else it saw. **Blast** runs the cast; **Exit** quits.
+   The menu comes back after each run.
+3. **Pick what the file-cast devices play** (Chromecast / DLNA / AirPlay) — a
    local file from `/mmc/media/interdimensional_cable`, a saved stream URL, or a
    freshly typed direct `http(s)` media URL (optionally saved to `streams.txt`).
-3. **Pick / type a YouTube link** (for Roku / DIAL) — choose a saved link, type a
-   new one (optionally saving it), or use the default.
-4. **Blast** — fires slowest-starting devices first (Roku/DIAL) with a short head
+4. **Pick / type a YouTube link** (for Roku / DIAL) — choose a saved link, type a
+   new one (optionally saving it), or use the default. *(Blast path only.)*
+5. **Blast** — fires slowest-starting devices first (Roku/DIAL) with a short head
    start so playback converges, each tier in parallel.
-5. **Per-device report** — `PLAYED` / `BLOCKED: needs pairing` /
+6. **Per-device report** — `PLAYED` / `BLOCKED: needs pairing` /
    `BLOCKED: Roku locked` / `NO REPLY: timeout`.
 
 ## Blast behavior (automatic — no per-device setup)

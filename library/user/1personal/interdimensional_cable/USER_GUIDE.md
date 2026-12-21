@@ -57,27 +57,38 @@ It asks a few short questions, then does the rest.
    - "Connected to the Pager's own AP" — the TVs are on the Pager's WiFi instead.
    - "Pick interface manually" — only if the first two guess wrong.
 
-2. **Pick what the FILE-CAST devices play** (Chromecast / DLNA / AirPlay). The list gives you:
+2. **Scan or Blast?** The menu opens on **Scan**:
+   - **"Scan - show devices, no attack"** — just looks. Set how long to search
+     (5–120 seconds; twenty is fine) and it lists what's on the network and
+     sends nothing. The TVs and speakers you can cast to come first, with what
+     each one is and how it can be cast (a file, or YouTube on a Roku), then
+     everything else it saw (printers, router, and so on). Use this to see the
+     room before you fire.
+   - **"Blast - cast to every device"** — the real thing; continue with the
+     steps below.
+   - **"Exit"** — quit.
+
+3. **Pick what the FILE-CAST devices play** (Chromecast / DLNA / AirPlay). The list gives you:
    - any **video files on the Pager**,
    - any **stream URLs you've saved**,
    - **"Type a stream URL (http/https)"** — paste a direct video link; it then
      offers to save it for next time,
    - Cancel.
 
-3. **Pick what the ROKU / FIRE TV play** — a YouTube link:
+4. **Pick what the ROKU / FIRE TV play** — a YouTube link:
    - any **saved links**,
    - **"Type a new link"** — paste one, with the same offer to save it,
    - **"Rick Astley (default)"** — the built-in full-length, ad-free clip.
    
    (Why only YouTube here? See "read this first.")
 
-4. **Set how long to search** (5–60 seconds). Twenty is a good default.
+5. **Set how long to search** (5–60 seconds). Twenty is a good default.
 
-5. It does the rest: wakes sleeping devices, finds everything, shows you **both**
+6. It does the rest: wakes sleeping devices, finds everything, shows you **both**
    of your picks to confirm, then fires at all of them and maxes the volume. A
    report follows.
 
-6. "Blast again" repeats it. "Exit" stops.
+7. The menu comes back. "Blast" again, "Scan" again, or "Exit".
 
 ## Reading the report
 

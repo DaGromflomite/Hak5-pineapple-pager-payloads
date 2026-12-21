@@ -2,7 +2,7 @@
 # Title: Interdimensional Cable/Audio - one-shot cast blast to every device
 # Description: Impersonates AirPlay, DIAL, Chromecast and IPP printers on mDNS/SSDP, logs discovery probes, captures print jobs, and can push media to nearby cast devices.
 # Author: sinXne0
-# Version: 1.2.0
+# Version: 1.3.0
 # Category: user/interception
 # Firmware: 2.0.0-stable or newer
 # Requires: python3-light (python3-openssl for Chromecast castjack)
@@ -347,8 +347,30 @@ PYEOF
 )
 }
 
+# Map a raw scan kind (+ port) to a friendly device type and whether the
+# Blast can actually cast to it. Sets DEV_TYPE and DEV_CAST. Keep the castable
+# kinds here in step with build_cast_targets() above.
+device_profile() {
+    local kind="$1" port="$2"
+    case "$kind" in
+        chromecast) DEV_TYPE="Chromecast";  DEV_CAST="castable (local file)" ;;
+        airplay)    DEV_TYPE="AirPlay";      DEV_CAST="castable (local file)" ;;
+        dlna)       DEV_TYPE="DLNA/UPnP TV"; DEV_CAST="castable (local file)" ;;
+        kodi)       DEV_TYPE="Kodi";         DEV_CAST="castable (local file)" ;;
+        roku)       DEV_TYPE="Roku";         DEV_CAST="castable (YouTube only)" ;;
+        dial)
+            if [ "$port" = "8060" ]; then
+                DEV_TYPE="Roku";             DEV_CAST="castable (YouTube only)"
+            else
+                DEV_TYPE="DIAL display";     DEV_CAST="castable (local file)"
+            fi ;;
+        printer|ipp) DEV_TYPE="Printer (IPP)"; DEV_CAST="not a cast target" ;;
+        *)           DEV_TYPE="$kind";         DEV_CAST="not a cast target" ;;
+    esac
+}
+
 show_scan_results() {
-    local i=0
+    local i=0 castable=0 others shown=0
     local total=${#SCAN_KIND[@]}
 
     if [ "$total" -eq 0 ]; then
@@ -356,13 +378,51 @@ show_scan_results() {
         return 1
     fi
 
-    LOG "green" "Found $total device(s):"
-    while [ $i -lt $total ] && [ $i -lt 12 ]; do
-        LOG "  [${SCAN_KIND[$i]}] ${SCAN_IP[$i]}:${SCAN_PORT[$i]} ${SCAN_NAME[$i]}"
+    # Count castable targets across every discovered device first.
+    i=0
+    while [ $i -lt $total ]; do
+        device_profile "${SCAN_KIND[$i]}" "${SCAN_PORT[$i]}"
+        case "$DEV_CAST" in castable*) castable=$((castable + 1)) ;; esac
         i=$((i + 1))
     done
-    if [ $total -gt 12 ]; then
-        LOG "  ... $((total - 12)) more in the JSON log"
+    others=$((total - castable))
+
+    LOG "green" "Found $total device(s) - $castable can be cast to:"
+
+    # Cast targets first, every one of them (this is what the blast would hit).
+    if [ $castable -gt 0 ]; then
+        LOG "green" "Cast targets:"
+        i=0
+        while [ $i -lt $total ]; do
+            device_profile "${SCAN_KIND[$i]}" "${SCAN_PORT[$i]}"
+            case "$DEV_CAST" in
+                castable*)
+                    LOG "  $DEV_TYPE  ${SCAN_IP[$i]}:${SCAN_PORT[$i]}  ${SCAN_NAME[$i]}"
+                    LOG "      $DEV_CAST" ;;
+            esac
+            i=$((i + 1))
+        done
+    fi
+
+    # Then everything else, capped so the list stays readable on the Pager.
+    LOG "Other devices (not cast targets):"
+    if [ $others -eq 0 ]; then
+        LOG "  (none)"
+    else
+        i=0
+        while [ $i -lt $total ]; do
+            device_profile "${SCAN_KIND[$i]}" "${SCAN_PORT[$i]}"
+            case "$DEV_CAST" in
+                castable*) ;;
+                *)
+                    if [ $shown -lt 10 ]; then
+                        LOG "  $DEV_TYPE  ${SCAN_IP[$i]}:${SCAN_PORT[$i]}  ${SCAN_NAME[$i]}"
+                        shown=$((shown + 1))
+                    fi ;;
+            esac
+            i=$((i + 1))
+        done
+        [ $others -gt 10 ] && LOG "  ... $((others - 10)) more in the JSON log"
     fi
     return 0
 }
@@ -1255,11 +1315,15 @@ fi
 mkdir -p "$LOOTDIR"
 
 while true; do
-    run_blast
     LED WHITE 2>/dev/null
-    again=$(LIST_PICKER "Interdimensional Cable/Audio" "Blast again" "Exit" "Exit")
-    case "$again" in
-        "Blast again"*) continue ;;
+    mode=$(LIST_PICKER "Interdimensional Cable/Audio" \
+        "Scan - show devices, no attack" \
+        "Blast - cast to every device" \
+        "Exit" \
+        "Scan - show devices, no attack")
+    case "$mode" in
+        "Scan"*)  run_scan ;;
+        "Blast"*) run_blast ;;
         *) break ;;
     esac
 done
