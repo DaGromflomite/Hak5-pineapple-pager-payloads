@@ -58,6 +58,13 @@ SERVE_OUT="/tmp/mirrorcast_serve.out"
 SERVE_PID=""
 MEDIA_FILE=""
 MEDIA_NAME=""
+# YouTube link/id used for Roku targets in the Blast mode (Roku can't take the
+# hosted file, so it gets a YouTube video instead). Default = Rick Astley.
+YT_RAW=""
+YT_DEFAULT="https://youtu.be/2qBlE2-WL60"
+LINKSFILE="$MEDIADIR/links.txt"
+BLAST_LEAD_SLOW=4   # head start (s) for Roku/DIAL before the fast devices
+BLAST_LEAD_MED=1    # extra pause (s) before DLNA/AirPlay
 
 # === PATHS ===
 SCRIPT_SOURCE="${BASH_SOURCE[0]:-$0}"
@@ -245,7 +252,11 @@ pick_interface() {
         labels=()
         while IFS=$'\t' read -r name ip; do
             [ -z "$name" ] && continue
-            labels+=("$name ($ip)")
+            case "$name" in
+                *cli) labels+=("$name ($ip) - joined/client network") ;;
+                br-lan|br-*) labels+=("$name ($ip) - Pager's own network") ;;
+                *) labels+=("$name ($ip)") ;;
+            esac
         done < <(python3 "$ENGINE" ifaces 2>/dev/null)
 
         if [ ${#labels[@]} -eq 0 ]; then
@@ -300,7 +311,7 @@ load_scan_file() {
     SCAN_APPURL=()
     SCAN_CTRL=()
 
-    while IFS=$'\t' read -r kind sip sport sname sapp sctrl; do
+    while IFS=$'\x1f' read -r kind sip sport sname sapp sctrl; do
         [ -z "$kind" ] && continue
         SCAN_KIND+=("$kind")
         SCAN_IP+=("$sip")
@@ -326,7 +337,7 @@ for entry in data:
     name = " ".join(name.split())[:52]
     app = str(entry.get("app_url", "") or "")
     ctrl = str(entry.get("control_url", "") or "")
-    print("\t".join([kind, ip, port, name, app, ctrl]))
+    print("\x1f".join([kind, ip, port, name, app, ctrl]))
 PYEOF
 )
 }
@@ -512,7 +523,7 @@ run_scan() {
 build_cast_targets() {
     local i=0
     local n=0
-    local label
+    local label k
 
     CAST_LABEL=()
     CAST_KIND=()
@@ -526,9 +537,13 @@ build_cast_targets() {
         case "${SCAN_KIND[$i]}" in
             chromecast|airplay|dial|dlna)
                 n=$((n + 1))
-                label="$n. [${SCAN_KIND[$i]}] ${SCAN_IP[$i]}:${SCAN_PORT[$i]} ${SCAN_NAME[$i]}"
+                # A DIAL device on port 8060 is a Roku: route it to the Roku
+                # ECP YouTube path instead of a (useless) raw-file DIAL launch.
+                k="${SCAN_KIND[$i]}"
+                [ "$k" = "dial" ] && [ "${SCAN_PORT[$i]}" = "8060" ] && k="roku"
+                label="$n. [$k] ${SCAN_IP[$i]}:${SCAN_PORT[$i]} ${SCAN_NAME[$i]}"
                 CAST_LABEL+=("$label")
-                CAST_KIND+=("${SCAN_KIND[$i]}")
+                CAST_KIND+=("$k")
                 CAST_IP+=("${SCAN_IP[$i]}")
                 CAST_PORT+=("${SCAN_PORT[$i]}")
                 CAST_NAME+=("${SCAN_NAME[$i]}")
@@ -553,6 +568,7 @@ push_one() {
         --app "$DIAL_APP")
     [ -n "${CAST_APPURL[$index]}" ] && push_args+=(--app-url "${CAST_APPURL[$index]}")
     [ -n "${CAST_CTRL[$index]}" ] && push_args+=(--control-url "${CAST_CTRL[$index]}")
+    [ -n "$YT_RAW" ] && push_args+=(--youtube "$YT_RAW")
     [ "$dry" = "1" ] && push_args+=(--dry-run)
 
     LOG "cyan" "-> ${CAST_KIND[$index]} ${CAST_IP[$index]}:${CAST_PORT[$index]}"
@@ -708,9 +724,13 @@ pick_media_file() {
         return 1
     fi
 
+    # Always offer a Cancel entry so LIST_PICKER has >=2 options even when the
+    # folder holds a single file (a lone option makes LIST_PICKER bail and close
+    # the payload).
     local pick
-    pick=$(LIST_PICKER "Select file to stream" "${labels[@]}")
+    pick=$(LIST_PICKER "Select file to stream" "${labels[@]}" "Cancel")
     [ -z "$pick" ] && return 1
+    [ "$pick" = "Cancel" ] && return 1
 
     local i=0
     while [ $i -lt ${#labels[@]} ]; do
@@ -896,6 +916,178 @@ run_caststream() {
     ALERT "MIRRORCAST+ local stream stopped\n\nFile: $MEDIA_NAME\nPushed to: $ok of ${#sel[@]} device(s)\n\nFolder: $MEDIADIR"
 }
 
+# === BLAST ALL TVS ===
+# One shot at every discovered TV at once, each with its best method:
+#   Chromecast / DLNA / AirPlay  -> the local file streamed from the pager
+#   Roku (ECP :8060, Permissive) -> a YouTube video (Roku can't take the file)
+# Then a plain per-device report of what played vs. what was protected.
+# Pick a YouTube link for the Roku path: choose a saved one, type a new one
+# (optionally saving it), or use the default. Mirrors the media-file picker.
+fire_tier() {
+    # fire the given target indices in parallel, each to its own temp log
+    local idx
+    for idx in "$@"; do
+        ( push_one "$idx" 0 > "/tmp/blastpush.$$.$idx" 2>&1 ) &
+    done
+}
+
+pick_link() {
+    local -a labels urls
+    local line lbl u pick newu resp nm i
+    mkdir -p "$(dirname "$LINKSFILE")" 2>/dev/null
+    if [ -f "$LINKSFILE" ]; then
+        while IFS= read -r line; do
+            case "$line" in ''|'#'*) continue ;; esac
+            case "$line" in
+                *'|'*) lbl="${line%%|*}"; u="${line#*|}" ;;
+                *) lbl="$line"; u="$line" ;;
+            esac
+            [ -z "$u" ] && continue
+            labels+=("$lbl"); urls+=("$u")
+        done < "$LINKSFILE"
+    fi
+    pick=$(LIST_PICKER "YouTube link for Roku" "${labels[@]}" "Type a new link" "Rick Astley (default)" "Rick Astley (default)")
+    [ -z "$pick" ] && return 1
+    case "$pick" in
+        "Rick Astley (default)")
+            YT_RAW="$YT_DEFAULT"; return 0 ;;
+        "Type a new link")
+            newu=$(TEXT_PICKER "Paste a YouTube link" "https://youtu.be/")
+            case "$newu" in ''|'https://youtu.be/') return 1 ;; esac
+            YT_RAW="$newu"
+            resp=$(CONFIRMATION_DIALOG "Save this link in the pager for next time?")
+            if confirmed "$resp"; then
+                nm=$(TEXT_PICKER "Name for this link" "my link")
+                [ -z "$nm" ] && nm="$newu"
+                nm=$(printf '%s' "$nm" | tr '|' ' ')
+                printf '%s|%s\n' "$nm" "$newu" >> "$LINKSFILE"
+            fi
+            return 0 ;;
+        *)
+            i=0
+            while [ $i -lt ${#labels[@]} ]; do
+                if [ "${labels[$i]}" = "$pick" ]; then YT_RAW="${urls[$i]}"; return 0; fi
+                i=$((i + 1))
+            done
+            YT_RAW="$pick"; return 0 ;;
+    esac
+}
+
+run_blast() {
+    local seconds total i resp yt tag kind dip dname dverdict played
+
+    # 1. local file for the real media renderers
+    pick_media_file || return
+
+    # 2. YouTube link for Roku: pick a saved one, type a new one, or default
+    pick_link || { YT_RAW=""; return; }
+    yt="$YT_RAW"
+
+    # 3. discovery
+    seconds=$(NUMBER_PICKER "Discovery seconds (5-60)" "20")
+    case $? in
+        "${DUCKYSCRIPT_CANCELLED:-__cancelled}"|"${DUCKYSCRIPT_REJECTED:-__rejected}"|"${DUCKYSCRIPT_ERROR:-__error}")
+            YT_RAW=""; return ;;
+    esac
+    case "$seconds" in ''|*[!0-9]*) seconds=20 ;; esac
+    [ "$seconds" -lt 5 ] && seconds=5
+    [ "$seconds" -gt 60 ] && seconds=60
+
+    mkdir -p "$LOOTDIR"
+    LED CYAN
+    if ! collect_scan "$seconds" "Finding every TV..."; then
+        LED RED; play_fail
+        ALERT "Discovery failed.\n\n$(head -n 3 "$SCANERR" 2>/dev/null)"
+        YT_RAW=""; return
+    fi
+    load_scan_file "$SCANFILE"
+    build_cast_targets
+    total=$?
+    if [ "$total" -eq 0 ]; then
+        LED AMBER
+        ALERT "No cast / TV devices found on this network."
+        YT_RAW=""; return
+    fi
+
+    # 4. confirm
+    resp=$(CONFIRMATION_DIALOG "BLAST to ALL $total device(s)?\n\nFile (Chromecast/DLNA/AirPlay):\n$MEDIA_NAME\n\nYouTube (Roku):\n$yt")
+    if ! confirmed "$resp"; then YT_RAW=""; return; fi
+
+    for i in "${CAST_KIND[@]}"; do
+        if [ "$i" = "chromecast" ]; then ensure_ssl; break; fi
+    done
+
+    # 5. start the local file server
+    LED AMBER
+    LOG ""
+    LOG "cyan" "Starting local media server on $IFACE ($IFACE_IP)..."
+    if ! start_media_server; then
+        LED RED; play_fail
+        ALERT "Could not start the local media server.\n\n$(tail -n 6 "$SERVE_OUT" 2>/dev/null)"
+        stop_media_server; YT_RAW=""; return
+    fi
+    LOG "green" "Serving $MEDIA_NAME at:"
+    LOG "  $URL"
+
+    # 6. blast, slowest-starting devices first + a head start, so everything
+    #    lands on screen at close to the same moment (Roku/DIAL buffer slowest,
+    #    DLNA/AirPlay start almost instantly). Each tier fires in parallel.
+    local -a slow med fast
+    slow=(); med=(); fast=()
+    i=0
+    while [ $i -lt $total ]; do
+        case "${CAST_KIND[$i]}" in
+            roku|dial) slow+=("$i") ;;
+            chromecast) med+=("$i") ;;
+            *) fast+=("$i") ;;
+        esac
+        i=$((i + 1))
+    done
+    : > "$RUNLOG"
+    LED RED; play_start
+    [ ${#slow[@]} -gt 0 ] && fire_tier "${slow[@]}"
+    [ ${#slow[@]} -gt 0 ] && sleep "$BLAST_LEAD_SLOW"
+    [ ${#med[@]} -gt 0 ] && fire_tier "${med[@]}"
+    [ ${#med[@]} -gt 0 ] && sleep "$BLAST_LEAD_MED"
+    [ ${#fast[@]} -gt 0 ] && fire_tier "${fast[@]}"
+    wait
+    i=0
+    while [ $i -lt $total ]; do
+        [ -f "/tmp/blastpush.$$.$i" ] && cat "/tmp/blastpush.$$.$i" >> "$RUNLOG"
+        rm -f "/tmp/blastpush.$$.$i"
+        i=$((i + 1))
+    done
+
+    # 7. per-device report from the engine's VERDICT lines
+    LOG ""
+    LOG "green" "=== Blast results ($total device(s)) ==="
+    played=0
+    while IFS=$'\t' read -r tag kind dip dname dverdict; do
+        [ "$tag" = "VERDICT" ] || continue
+        case "$dverdict" in PLAYED*) played=$((played + 1)) ;; esac
+        LOG "  [$kind] $dip $dname -> $dverdict"
+    done < "$RUNLOG"
+    LOG ""
+    LOG "green" "$played of $total device(s) played."
+    LOG ""
+    LOG "cyan" "File is streaming from the pager."
+    LOG "Press A to stop the file server."
+    LED GREEN
+
+    # 8. hold so the file keeps streaming until stopped
+    while kill -0 "$SERVE_PID" 2>/dev/null; do
+        if check_for_stop; then
+            LOG "yellow" "Stopping file server..."
+            break
+        fi
+        sleep 1
+    done
+    stop_media_server
+    play_done
+    ALERT "MIRRORCAST+ blast done\n\n$played of $total device(s) played.\n\nFile: $MEDIA_NAME\nYouTube: $yt"
+    YT_RAW=""
+}
+
 # === ABOUT ===
 show_about() {
     LOG ""
@@ -971,6 +1163,7 @@ while true; do
         "Castjack - push media" \
         "Castjack - dry run" \
         "Stream local file" \
+        "Blast all TVs" \
         "About / safety" \
         "Exit")
 
@@ -993,6 +1186,9 @@ while true; do
             ;;
         "Stream local file"*)
             run_caststream
+            ;;
+        "Blast all TVs"*)
+            run_blast
             ;;
         "About"*)
             show_about

@@ -1333,6 +1333,28 @@ def dial_launch(ip, port, app, url, app_url=""):
     return {"status": 0, "error": "DIAL launch failed"}
 
 
+def dial_youtube(ip, port, video, app_url=""):
+    """Best-effort YouTube launch via DIAL (Fire TV, some smart TVs).
+
+    Posts v=<id> to the YouTube DIAL app. The DIAL Application-URL defaults to
+    http://ip:port/apps when the device description didn't advertise one. Many
+    devices accept this and auto-play; some (e.g. a Roku in Limited mode) answer
+    403, which the caller surfaces as 'blocked'.
+    """
+    vid = youtube_id(video)
+    if not vid:
+        return {"status": 0, "error": "no YouTube video id", "method": "dial-youtube"}
+    base = app_url.rstrip("/") if app_url else ("http://%s:%d/apps" % (ip, port))
+    target = base + "/YouTube"
+    try:
+        status, hdrs, resp = http_request(
+            target, method="POST", body=("v=%s" % vid).encode("utf-8"),
+            headers={"Content-Type": "application/x-www-form-urlencoded"}, timeout=6)
+    except Exception as exc:
+        return {"status": 0, "error": str(exc), "method": "dial-youtube"}
+    return {"status": status, "http": status, "video": vid, "method": "dial-youtube"}
+
+
 def dlna_play(ip, port, url, control_url=""):
     if not control_url:
         return {"status": 0, "error": "no AVTransport control URL"}
@@ -1715,29 +1737,124 @@ def mode_scan(args):
     return targets
 
 
+def _is2xx(s):
+    return isinstance(s, int) and 200 <= s < 300
+
+
+def youtube_id(s):
+    """Pull a YouTube video id out of a URL, or return a raw id unchanged."""
+    s = (s or "").strip()
+    if not s:
+        return ""
+    m = re.search(r"(?:[?&]v=|youtu\.be/|/embed/|/shorts/|/v/|/live/)([A-Za-z0-9_-]{6,})", s)
+    if m:
+        return m.group(1)
+    return s.rstrip("/").split("/")[-1].split("?")[0].split("&")[0]
+
+
+def roku_youtube(ip, video, app_id="837"):
+    """Launch YouTube on a Roku and auto-play a video via its ECP deep-link.
+
+    Verified working format: POST /launch/837?contentId=<id>&mediaType=video
+    (lowercase contentId, mediaType=video). Needs the Roku's 'Control by mobile
+    apps' set to Permissive, otherwise the Roku answers 'ECP command not allowed
+    in Limited mode'. Roku is not a file renderer, so we hand it a YouTube video
+    instead of the Pager-hosted file.
+    """
+    vid = youtube_id(video)
+    if not vid:
+        return {"status": 0, "error": "no YouTube video id", "method": "roku"}
+    base = "http://%s:8060" % ip
+    # Press Home first so YouTube re-launches fresh and actually honors the
+    # deep-link. A /launch sent while YouTube is already foregrounded is ignored
+    # (the app just stays on whatever it was showing).
+    try:
+        http_request(base + "/keypress/Home", method="POST", body=b"", timeout=4)
+        time.sleep(1.5)
+    except Exception:
+        pass
+    url = base + "/launch/%s?contentId=%s&mediaType=video" % (app_id, vid)
+    try:
+        status, hdrs, body = http_request(url, method="POST", body=b"", timeout=6)
+    except Exception as exc:
+        return {"status": 0, "error": str(exc), "method": "roku"}
+    if b"not allowed" in (body or b"").lower():
+        return {"status": 0, "error": "ECP Limited mode (Roku locked)",
+                "method": "roku", "http": status}
+    return {"status": 1 if _is2xx(status) else 0, "http": status,
+            "video": vid, "method": "roku"}
+
+
 def push_entry(entry, args):
-    """Push args.url at one discovered (or manually supplied) target."""
+    """Push media at one target: the hosted file for cast/renderer devices, or a
+    YouTube video for a Roku. Returns the method result plus a normalized 'ok'."""
     kind = entry.get("type")
     target_ip = entry.get("ip")
     port = safe_int(entry.get("port"), 0)
+    yt = getattr(args, "youtube", "") or ""
     if args.dry_run:
-        return {"status": 0, "dry_run": True,
+        return {"status": 0, "dry_run": True, "ok": True,
                 "would_send": kind, "ip": target_ip, "port": port}
     try:
         if kind == "chromecast":
-            return castv2_play(target_ip, port or CASTV2_PORT, args.url,
-                               args.content_type or guess_content_type(args.url))
-        if kind == "airplay":
-            return airplay_play(target_ip, port or AIRPLAY_PORT, args.url)
-        if kind == "dial":
-            return dial_launch(target_ip, port or 80, args.app, args.url,
-                               entry.get("app_url", ""))
-        if kind == "dlna":
-            return dlna_play(target_ip, port or 80, args.url,
-                             entry.get("control_url", ""))
-        return {"status": 0, "error": "unsupported type"}
+            res = castv2_play(target_ip, port or CASTV2_PORT, args.url,
+                              args.content_type or guess_content_type(args.url))
+        elif kind == "airplay":
+            res = airplay_play(target_ip, port or AIRPLAY_PORT, args.url)
+        elif kind == "dial":
+            if yt:
+                res = dial_youtube(target_ip, port or 80, yt, entry.get("app_url", ""))
+            else:
+                res = dial_launch(target_ip, port or 80, args.app, args.url,
+                                  entry.get("app_url", ""))
+        elif kind == "dlna":
+            res = dlna_play(target_ip, port or 80, args.url,
+                            entry.get("control_url", ""))
+        elif kind == "roku":
+            res = roku_youtube(target_ip, yt or args.url)
+        else:
+            res = {"status": 0, "error": "unsupported type"}
     except Exception as exc:
-        return {"status": 0, "error": str(exc)}
+        res = {"status": 0, "error": str(exc)}
+    st = res.get("status")
+    if kind in ("chromecast", "roku"):
+        ok = (st == 1)
+    elif kind == "dlna":
+        ps = res.get("play_status")
+        ok = _is2xx(st) and (ps is None or _is2xx(ps))
+    else:  # airplay, dial
+        ok = _is2xx(st)
+    res["ok"] = ok
+    return res
+
+
+def verdict_line(entry, res):
+    """One tab-separated outcome line for the UI report."""
+    kind = entry.get("type", "?")
+    name = (entry.get("name") or "")[:28] or "-"
+    ip = entry.get("ip", "") or "-"
+    if res.get("dry_run"):
+        v = "DRY-RUN"
+    elif res.get("ok"):
+        v = "PLAYED"
+    else:
+        err = (res.get("error") or "").lower()
+        http = res.get("http") or res.get("status")
+        if kind == "airplay" and http == 403:
+            v = "BLOCKED: needs pairing"
+        elif "limited mode" in err or "roku locked" in err:
+            v = "BLOCKED: Roku locked"
+        elif "control" in err:
+            v = "FAILED: no DLNA control"
+        elif "timed out" in err or "timeout" in err:
+            v = "NO REPLY: timeout"
+        elif http == 403:
+            v = "BLOCKED: forbidden"
+        elif err:
+            v = "FAILED: " + err[:34]
+        else:
+            v = "FAILED"
+    return "%s\t%s\t%s\t%s" % (kind, ip, name, v)
 
 
 def mode_castjack(args):
@@ -1783,6 +1900,7 @@ def mode_push(args):
     print("Pushing to %s" % format_target(entry), flush=True)
     res = push_entry(entry, args)
     print("Result: %s" % json.dumps(res)[:1000], flush=True)
+    print("VERDICT\t%s" % verdict_line(entry, res), flush=True)
     loot.event("castjack", target=entry, url=args.url, result=res)
     log_path = os.path.join(loot.path, "castjack_%s.log" % time.strftime("%Y%m%d_%H%M%S"))
     try:
@@ -2023,13 +2141,14 @@ def main():
     p_p.add_argument("--url", required=True)
     p_p.add_argument("--target", required=True)
     p_p.add_argument("--type", required=True,
-                     choices=["chromecast", "airplay", "dial", "dlna"])
+                     choices=["chromecast", "airplay", "dial", "dlna", "roku"])
     p_p.add_argument("--port", type=int, default=0)
     p_p.add_argument("--name", default="")
     p_p.add_argument("--app", default="Browser")
     p_p.add_argument("--app-url", default="")
     p_p.add_argument("--control-url", default="")
     p_p.add_argument("--content-type", default="")
+    p_p.add_argument("--youtube", default="", help="YouTube link/id to play on a Roku target")
     p_p.add_argument("--dry-run", action="store_true")
 
     p_v = sub.add_parser("serve", help="serve a local file over HTTP for LAN streaming")
