@@ -8,11 +8,31 @@ speaker at once — then reports, per device, what played vs. what's protected.
 Streamlined sibling of **mirrorcast+** (shares the same engine) with a 3-tap flow
 instead of a full menu.
 
+## Two device families (the key limitation, read first)
+Devices fall into two groups that accept content in two different ways, and this
+decides what you can send to each:
+
+- **File-cast devices — Chromecast / Nest / DLNA TVs / AirPlay.** They accept a
+  raw video, so you can give them a **file hosted on the Pager** *or* a **direct
+  `http(s)` media URL** (e.g. `.mp4` / `.m3u8`) they fetch themselves.
+- **App devices — Roku / Fire TV.** They will **not** accept a raw video or a
+  plain video URL. The only thing they take over the network is "launch this app
+  with this item," and the app we can reliably drive is **YouTube**. That is the
+  sole reason the content for these devices must be a **YouTube link** — it's all
+  they will accept from us, not a choice on our side.
+
+So a blast carries **two independent picks fired at once**: the file/URL for the
+file-cast devices, and a YouTube link for the Roku/Fire TV. They can differ.
+
+See `USER_GUIDE.md` for the plain-English version and the rest of the limits
+(pairing-only devices, closed devices like Echo, Wake-on-LAN caveats, Windows).
+
 ## Flow
 1. **Where are the targets?** — "On a network I joined" (client radio) or
    "Connected to the Pager's own AP" (auto-picks the interface).
-2. **Pick a local file** (for Chromecast / DLNA / AirPlay) from
-   `/mmc/media/interdimensional_cable`.
+2. **Pick what the file-cast devices play** (Chromecast / DLNA / AirPlay) — a
+   local file from `/mmc/media/interdimensional_cable`, a saved stream URL, or a
+   freshly typed direct `http(s)` media URL (optionally saved to `streams.txt`).
 3. **Pick / type a YouTube link** (for Roku / DIAL) — choose a saved link, type a
    new one (optionally saving it), or use the default.
 4. **Blast** — fires slowest-starting devices first (Roku/DIAL) with a short head

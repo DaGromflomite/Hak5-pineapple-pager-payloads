@@ -63,6 +63,9 @@ MEDIA_NAME=""
 YT_RAW=""
 YT_DEFAULT="https://youtu.be/2qBlE2-WL60"
 LINKSFILE="$MEDIADIR/links.txt"
+STREAMSFILE="$MEDIADIR/streams.txt"
+MEDIA_IS_URL=""    # 1 when the file-cast source is an external URL, not a pager file
+MEDIA_URL=""       # the external http(s) media URL when MEDIA_IS_URL=1
 BLAST_LEAD_SLOW=4   # head start (s) for Roku/DIAL before the fast devices
 BLAST_LEAD_MED=1    # extra pause (s) before DLNA/AirPlay
 MAXVOL=""          # set to 1 to max volume on every cast target
@@ -708,8 +711,9 @@ run_castjack() {
 # LAN (no internet needed).
 pick_media_file() {
     mkdir -p "$MEDIADIR"
-    local -a files labels
-    local f
+    local -a files labels streams streamlabels
+    local f line lbl u
+    MEDIA_IS_URL=""; MEDIA_URL=""
     while IFS= read -r f; do
         [ -z "$f" ] && continue
         files+=("$f")
@@ -721,25 +725,61 @@ pick_media_file() {
            -o -iname '*.ogg' -o -iname '*.jpg' -o -iname '*.jpeg' \
            -o -iname '*.png' \) 2>/dev/null | sort)
 
-    if [ ${#files[@]} -eq 0 ]; then
-        ALERT "No media files in:\n$MEDIADIR\n\nCopy one there first, for example from a computer:\nscp clip.mp4 root@172.16.52.1:$MEDIADIR/\n\nKeep clips 1080p or smaller."
-        LOG "yellow" "No media in $MEDIADIR"
-        return 1
+    # Saved external stream URLs (label|url per line).
+    if [ -f "$STREAMSFILE" ]; then
+        while IFS= read -r line; do
+            case "$line" in ''|'#'*) continue ;; esac
+            case "$line" in
+                *'|'*) lbl="${line%%|*}"; u="${line#*|}" ;;
+                *) lbl="$line"; u="$line" ;;
+            esac
+            [ -z "$u" ] && continue
+            streams+=("$u"); streamlabels+=("$lbl")
+        done < "$STREAMSFILE"
     fi
 
-    # Always offer a Cancel entry so LIST_PICKER has >=2 options even when the
-    # folder holds a single file (a lone option makes LIST_PICKER bail and close
-    # the payload).
+    # The file-cast devices (Chromecast/DLNA/AirPlay) can play a file hosted on
+    # the pager OR any direct http(s) media URL they fetch themselves, so offer
+    # both, plus saved stream URLs. (Cancel keeps LIST_PICKER at >=2 options.)
     local pick
-    pick=$(LIST_PICKER "Select file to stream" "${labels[@]}" "Cancel")
+    pick=$(LIST_PICKER "Select media to cast" "${labels[@]}" "${streamlabels[@]}" "Type a stream URL (http/https)" "Cancel")
     [ -z "$pick" ] && return 1
     [ "$pick" = "Cancel" ] && return 1
 
+    if [ "$pick" = "Type a stream URL (http/https)" ]; then
+        local newu resp nm
+        newu=$(TEXT_PICKER "Paste a direct media URL (.mp4/.m3u8/...)" "https://")
+        case "$newu" in ''|'https://'|'http://') return 1 ;; esac
+        case "$newu" in
+            http://*|https://*) ;;
+            *) ALERT "That is not an http:// or https:// URL."; return 1 ;;
+        esac
+        MEDIA_IS_URL=1; MEDIA_URL="$newu"; MEDIA_NAME="$newu"; MEDIA_FILE=""
+        resp=$(CONFIRMATION_DIALOG "Save this stream URL in the pager for next time?")
+        if confirmed "$resp"; then
+            nm=$(TEXT_PICKER "Name for this stream" "my stream")
+            [ -z "$nm" ] && nm="$newu"
+            nm=$(printf '%s' "$nm" | tr '|' ' ')
+            printf '%s|%s\n' "$nm" "$newu" >> "$STREAMSFILE"
+        fi
+        return 0
+    fi
+
+    # A saved stream URL?
     local i=0
+    while [ $i -lt ${#streamlabels[@]} ]; do
+        if [ "${streamlabels[$i]}" = "$pick" ]; then
+            MEDIA_IS_URL=1; MEDIA_URL="${streams[$i]}"; MEDIA_NAME="${streamlabels[$i]}"; MEDIA_FILE=""
+            return 0
+        fi
+        i=$((i + 1))
+    done
+
+    # A local pager file.
+    i=0
     while [ $i -lt ${#labels[@]} ]; do
         if [ "${labels[$i]}" = "$pick" ]; then
-            MEDIA_FILE="${files[$i]}"
-            MEDIA_NAME="${labels[$i]}"
+            MEDIA_IS_URL=""; MEDIA_FILE="${files[$i]}"; MEDIA_NAME="${labels[$i]}"
             return 0
         fi
         i=$((i + 1))
@@ -864,20 +904,27 @@ run_caststream() {
         fi
     done
 
-    # 4. start serving the file from the pager
+    # 4. set the cast source: an external URL the devices fetch themselves, or a
+    #    file served from the pager.
     LED AMBER
     LOG ""
-    LOG "cyan" "Starting local media server on $IFACE ($IFACE_IP)..."
-    if ! start_media_server; then
-        LED RED
-        play_fail
-        LOG "red" "Media server did not start."
-        ALERT "Could not start the local media server.\n\n$(tail -n 6 "$SERVE_OUT" 2>/dev/null)"
-        stop_media_server
-        return
+    if [ -n "$MEDIA_IS_URL" ]; then
+        URL="$MEDIA_URL"
+        LOG "green" "Casting external stream URL:"
+        LOG "  $URL"
+    else
+        LOG "cyan" "Starting local media server on $IFACE ($IFACE_IP)..."
+        if ! start_media_server; then
+            LED RED
+            play_fail
+            LOG "red" "Media server did not start."
+            ALERT "Could not start the local media server.\n\n$(tail -n 6 "$SERVE_OUT" 2>/dev/null)"
+            stop_media_server
+            return
+        fi
+        LOG "green" "Serving from the pager:"
+        LOG "  $URL"
     fi
-    LOG "green" "Serving from the pager:"
-    LOG "  $URL"
     LOG ""
 
     # 5. push the local URL to the selected device(s)
@@ -1025,17 +1072,23 @@ run_blast() {
         if [ "$i" = "chromecast" ]; then ensure_ssl; break; fi
     done
 
-    # 5. start the local file server
+    # 5. set the cast source: external URL (devices fetch it) or pager-served file
     LED AMBER
     LOG ""
-    LOG "cyan" "Starting local media server on $IFACE ($IFACE_IP)..."
-    if ! start_media_server; then
-        LED RED; play_fail
-        ALERT "Could not start the local media server.\n\n$(tail -n 6 "$SERVE_OUT" 2>/dev/null)"
-        stop_media_server; YT_RAW=""; return
+    if [ -n "$MEDIA_IS_URL" ]; then
+        URL="$MEDIA_URL"
+        LOG "green" "Casting external stream URL:"
+        LOG "  $URL"
+    else
+        LOG "cyan" "Starting local media server on $IFACE ($IFACE_IP)..."
+        if ! start_media_server; then
+            LED RED; play_fail
+            ALERT "Could not start the local media server.\n\n$(tail -n 6 "$SERVE_OUT" 2>/dev/null)"
+            stop_media_server; YT_RAW=""; return
+        fi
+        LOG "green" "Serving $MEDIA_NAME at:"
+        LOG "  $URL"
     fi
-    LOG "green" "Serving $MEDIA_NAME at:"
-    LOG "  $URL"
 
     # 6. blast, slowest-starting devices first + a head start, so everything
     #    lands on screen at close to the same moment (Roku/DIAL buffer slowest,

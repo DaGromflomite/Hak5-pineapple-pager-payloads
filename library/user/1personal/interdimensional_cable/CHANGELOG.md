@@ -22,6 +22,15 @@ Features added this build (both payloads share the engine, mirrorcast.py):
 - **Per-device report** — PLAYED / BLOCKED: needs pairing / BLOCKED: Roku locked /
   NO REPLY: timeout, so the run doubles as an exposed-vs-protected map.
 
+## Sources
+- **File-cast side takes a URL too** — the file picker now offers a local Pager
+  file, a saved stream URL, or a freshly typed direct `http(s)` media URL
+  (`.mp4`/`.m3u8`/...). When a URL is chosen the devices fetch it themselves and
+  the Pager skips hosting. Saved to `streams.txt`, selectable next time.
+- **Why Roku/Fire TV stay YouTube-only** — those devices refuse a raw video or a
+  plain URL; they only accept "launch app + item," and YouTube is the app we can
+  drive. Documented up front in README + USER_GUIDE.
+
 ## Usability
 - **Saved YouTube links** — pick from `links.txt`, type a new one (optionally save it),
   or use the default (full-length ad-free rickroll).
