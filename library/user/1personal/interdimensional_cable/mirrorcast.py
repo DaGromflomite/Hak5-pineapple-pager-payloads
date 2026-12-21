@@ -35,7 +35,7 @@ import sys
 import threading
 import time
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 
 MDNS_ADDR = "224.0.0.251"
 MDNS_PORT = 5353
@@ -1053,11 +1053,18 @@ SCAN_TYPES = [
     "_ipps._tcp.local",
     "_printer._tcp.local",
     "_http._tcp.local",
+    # Kodi HTTP JSON-RPC (verified from Kodi NetworkServices.cpp:
+    # PublishService("servers.jsonrpc-http", "_xbmc-jsonrpc-h._tcp", webPort, ...)).
+    # Its SRV record carries the web-server port, where Player.Open is POSTed.
+    "_xbmc-jsonrpc-h._tcp.local",
 ]
 
 
 def classify_service(service_type):
     s = service_type.lower()
+    # Kodi HTTP JSON-RPC service (verified: Kodi publishes "_xbmc-jsonrpc-h._tcp").
+    if "xbmc-jsonrpc-h" in s:
+        return "kodi"
     if "googlecast" in s:
         return "chromecast"
     if "airplay" in s:
@@ -1820,6 +1827,50 @@ def roku_youtube(ip, video, app_id="837", max_vol=False):
             "video": vid, "method": "roku"}
 
 
+def kodi_play(ip, port, url, max_vol=False):
+    """Play a media URL on a Kodi box via its HTTP JSON-RPC API.
+
+    Endpoint and method are from the Kodi wiki (JSON-RPC API): POST to
+    http://<ip>:<webport>/jsonrpc with method Player.Open and the media under
+    params.item.file. The web port comes from the _xbmc-jsonrpc-h._tcp SRV
+    record, i.e. the port Kodi actually serves JSON-RPC on.
+
+    Design choices (so this never disturbs the rest of the blast):
+      * Sent as a JSON-RPC *notification* (no "id") so Kodi replies at the HTTP
+        layer at once instead of holding the response until playback ends -- a
+        documented Player.Open gotcha.
+      * Short timeout, and no credentials. A Kodi whose webserver needs auth
+        answers 401, mapped to BLOCKED by the caller. That matches the
+        zero-cred "stranger on the LAN" model, and only a Kodi with "Allow
+        remote control via HTTP" on advertises _xbmc-jsonrpc-h._tcp anyway.
+    """
+    base = "http://%s:%d/jsonrpc" % (ip, port or 8080)
+    hdrs = {"Content-Type": "application/json"}
+    body = json.dumps({"jsonrpc": "2.0", "method": "Player.Open",
+                       "params": {"item": {"file": url}}}).encode("utf-8")
+    try:
+        status, rhdrs, data = http_request(base, method="POST", body=body,
+                                           headers=hdrs, timeout=5)
+    except Exception as exc:
+        return {"status": 0, "error": str(exc), "method": "kodi"}
+    if status == 401:
+        return {"status": 401, "http": 401, "method": "kodi",
+                "error": "Kodi webserver requires auth"}
+    if max_vol and _is2xx(status):
+        # Best-effort unmute + max volume via the Kodi Application API. Kept
+        # non-fatal: a volume miss never fails the play.
+        for meth, params in (("Application.SetMute", {"mute": False}),
+                             ("Application.SetVolume", {"volume": 100})):
+            vbody = json.dumps({"jsonrpc": "2.0", "method": meth,
+                               "params": params}).encode("utf-8")
+            try:
+                http_request(base, method="POST", body=vbody, headers=hdrs, timeout=3)
+            except Exception:
+                break
+    return {"status": status, "http": status, "method": "kodi",
+            "body": decode_text(data, 256)}
+
+
 def push_entry(entry, args):
     """Push media at one target: the hosted file for cast/renderer devices, or a
     YouTube video for a Roku. Returns the method result plus a normalized 'ok'."""
@@ -1848,6 +1899,8 @@ def push_entry(entry, args):
                             entry.get("control_url", ""), mv)
         elif kind == "roku":
             res = roku_youtube(target_ip, yt or args.url, max_vol=mv)
+        elif kind == "kodi":
+            res = kodi_play(target_ip, port, args.url, mv)
         else:
             res = {"status": 0, "error": "unsupported type"}
     except Exception as exc:
@@ -1858,7 +1911,7 @@ def push_entry(entry, args):
     elif kind == "dlna":
         ps = res.get("play_status")
         ok = _is2xx(st) and (ps is None or _is2xx(ps))
-    else:  # airplay, dial
+    else:  # airplay, dial, kodi
         ok = _is2xx(st)
     res["ok"] = ok
     return res
@@ -1884,6 +1937,8 @@ def verdict_line(entry, res):
             v = "FAILED: no DLNA control"
         elif "timed out" in err or "timeout" in err:
             v = "NO REPLY: timeout"
+        elif http == 401 and kind == "kodi":
+            v = "BLOCKED: Kodi auth"
         elif http == 403:
             v = "BLOCKED: forbidden"
         elif err:
@@ -2221,7 +2276,7 @@ def main():
     p_c.add_argument("--url", required=True)
     p_c.add_argument("--seconds", type=int, default=20)
     p_c.add_argument("--type", default="auto",
-                     choices=["auto", "chromecast", "airplay", "dial", "dlna"])
+                     choices=["auto", "chromecast", "airplay", "dial", "dlna", "kodi"])
     p_c.add_argument("--app", default="Browser", help="DIAL app name (default Browser)")
     p_c.add_argument("--content-type", default="", help="override media content type")
     p_c.add_argument("--target", default="", help="only this IP")
@@ -2232,7 +2287,7 @@ def main():
     p_p.add_argument("--url", required=True)
     p_p.add_argument("--target", required=True)
     p_p.add_argument("--type", required=True,
-                     choices=["chromecast", "airplay", "dial", "dlna", "roku"])
+                     choices=["chromecast", "airplay", "dial", "dlna", "roku", "kodi"])
     p_p.add_argument("--port", type=int, default=0)
     p_p.add_argument("--name", default="")
     p_p.add_argument("--app", default="Browser")

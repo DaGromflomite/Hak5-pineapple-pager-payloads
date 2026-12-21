@@ -1,5 +1,11 @@
 # Changelog — Interdimensional Cable/Audio & mirrorcast+ cast-blast
 
+## v1.2.0 (2026-12-21) — Kodi (JSON-RPC) cast target
+
+Adds Kodi as a discovered, castable target (see "Kodi (JSON-RPC)" under
+Casting). Purely additive: every other device path is unchanged from v1.1.0,
+which stays available as a tagged fallback for downgrade.
+
 Features added this build (both payloads share the engine, mirrorcast.py):
 
 ## Casting
@@ -9,6 +15,13 @@ Features added this build (both payloads share the engine, mirrorcast.py):
   with a Home keypress first so it re-launches and plays reliably (requires the
   Roku's "Control by mobile apps" = Permissive).
 - **Fire TV / generic DIAL** — best-effort YouTube launch (`v=<id>` to the DIAL app).
+- **Kodi (JSON-RPC)** — finds Kodi by its `_xbmc-jsonrpc-h._tcp` mDNS service
+  and plays a media URL with `Player.Open` (HTTP POST to `/jsonrpc`), plus
+  max-volume via `Application.SetVolume`. Zero-cred by design: a Kodi with HTTP
+  control off doesn't advertise that service, and one that needs a password
+  reports BLOCKED. Purely additive — the existing cast/blast paths are
+  untouched. Verified against a live local JSON-RPC server; real-Kodi field
+  test still pending.
 - **DLNA control-URL fix** — scan handoff switched to a 0x1f delimiter so an empty
   app_url no longer swallows the AVTransport control URL (bash whitespace-IFS bug).
 

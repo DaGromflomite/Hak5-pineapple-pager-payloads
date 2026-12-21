@@ -2,7 +2,7 @@
 # Title: Interdimensional Cable/Audio - one-shot cast blast to every device
 # Description: Impersonates AirPlay, DIAL, Chromecast and IPP printers on mDNS/SSDP, logs discovery probes, captures print jobs, and can push media to nearby cast devices.
 # Author: sinXne0
-# Version: 1.1.0
+# Version: 1.2.0
 # Category: user/interception
 # Firmware: 2.0.0-stable or newer
 # Requires: python3-light (python3-openssl for Chromecast castjack)
@@ -540,7 +540,7 @@ build_cast_targets() {
 
     while [ $i -lt ${#SCAN_KIND[@]} ]; do
         case "${SCAN_KIND[$i]}" in
-            chromecast|airplay|dial|dlna)
+            chromecast|airplay|dial|dlna|kodi)
                 n=$((n + 1))
                 # A DIAL device on port 8060 is a Roku: route it to the Roku
                 # ECP YouTube path instead of a (useless) raw-file DIAL launch.
@@ -1098,7 +1098,7 @@ run_blast() {
     i=0
     while [ $i -lt $total ]; do
         case "${CAST_KIND[$i]}" in
-            roku|dial) slow+=("$i") ;;
+            roku|dial|kodi) slow+=("$i") ;;
             chromecast) med+=("$i") ;;
             *) fast+=("$i") ;;
         esac
@@ -1152,7 +1152,7 @@ run_blast() {
 # === ABOUT ===
 show_about() {
     LOG ""
-    LOG "cyan" "Interdimensional Cable/Audio v1.1.0"
+    LOG "cyan" "Interdimensional Cable/Audio v1.2.0"
     LOG ""
     LOG "A cast and print discovery honeypot."
     LOG ""
