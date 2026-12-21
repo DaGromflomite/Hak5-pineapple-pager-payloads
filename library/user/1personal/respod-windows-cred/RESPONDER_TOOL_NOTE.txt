@@ -1,0 +1,6 @@
+The Responder tool itself (responder/ directory: Responder.py, impacket, MultiRelay, etc.)
+is NOT stored in this repo - it is a large third-party suite (lgandx/Responder) and is
+flagged by some AV. The payload expects it at:
+    /root/payloads/user/1personal/respod-windows-cred/responder/
+Restore the full tool from the device backup pager_personal_payloads.tgz, or fetch
+lgandx/Responder v3.1.7.0 and place it there. The payload.sh here is the fixed wrapper.

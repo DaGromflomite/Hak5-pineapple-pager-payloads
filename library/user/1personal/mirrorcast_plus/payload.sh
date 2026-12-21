@@ -64,8 +64,8 @@ SCRIPT_SOURCE="${BASH_SOURCE[0]:-$0}"
 SCRIPT_DIR="$(cd "$(dirname "$SCRIPT_SOURCE")" 2>/dev/null && pwd)"
 PAYLOAD_DIR=""
 for candidate in "$SCRIPT_DIR" \
-                 "/root/payloads/user/interception/mirrorcast_plus" \
-                 "/mmc/root/payloads/user/interception/mirrorcast_plus"; do
+                 "/root/payloads/user/1personal/mirrorcast_plus" \
+                 "/mmc/root/payloads/user/1personal/mirrorcast_plus"; do
     if [ -f "$candidate/mirrorcast.py" ]; then
         PAYLOAD_DIR="$candidate"
         break
@@ -946,7 +946,7 @@ fi
 
 if [ -z "$PAYLOAD_DIR" ] || [ ! -f "$ENGINE" ]; then
     LED RED 2>/dev/null
-    ALERT "mirrorcast.py not found.\n\nExpected next to payload.sh or in /root/payloads/user/interception/mirrorcast_plus"
+    ALERT "mirrorcast.py not found.\n\nExpected next to payload.sh or in /root/payloads/user/1personal/mirrorcast_plus"
     exit 1
 fi
 
