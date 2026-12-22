@@ -38,10 +38,12 @@ Recon → pick the hidden AP → **Targeted** → **Hidden Network Reauth**. It 
 
 Time-stamped files land in the usual loot spots:
 
-- `/root/loot/pcap/hidden_reauth-<timestamp>.pcap` — the full capture (kept even when no handshake, so you still have the decloak evidence)
+- `/root/loot/pcap/hidden_reauth-<timestamp>.pcap` — the full capture (kept whenever the run got something — a decloaked name or any handshake frames — so you still have the decloak evidence)
 - `/root/loot/handshakes/hidden_reauth-<timestamp>.hc22000` — written only when a crackable handshake was captured
 
 Both go out with your normal loot export and feed right into whatever you crack with. In the loot the network shows up under its real name, not "hidden." One thing worth knowing: the Recon screen itself may keep saying hidden the entire time, so trust the payload's result and the loot, not the Recon screen.
+
+If a run comes up completely empty — no name decloaked and no handshake frames at all — it clears its own capture instead of leaving a dead `.pcap` behind, so `/root/loot/pcap/` only keeps captures that actually caught something.
 
 ## What it needs to work
 

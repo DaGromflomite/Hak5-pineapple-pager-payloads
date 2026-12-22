@@ -2,7 +2,7 @@
 # Title: Hidden Network Reauth
 # Author: DaGromflomite
 # Description: For a HIDDEN access point selected in Recon: lock its channel, flood-reauth all clients (deauth / channel-switch / combined) to force a reconnect, capture the association/probe frames that decloak the hidden SSID AND any WPA2 handshake, convert to a hashcat 22000, and report plainly what it got - the decloaked network name and whether a handshake was collected (crackable, partial, or none).
-# Version: 1.1
+# Version: 1.2
 #
 # Modeled on Hak5's own /root/payloads/recon/access_point/channel-capture payload:
 #  - target comes from the Recon selection via _RECON_SELECTED_AP_* env vars
@@ -176,10 +176,13 @@ No handshake collected.
 Tip: make sure a client is connected to the AP, then run again.
 Raw pcap kept: $pcap_file"
 else
+    # Nothing useful: no decloaked SSID and no handshake at all. Delete both the
+    # empty 22000 AND the raw pcap so empty runs don't pile up in /root/loot/pcap.
     rm -f "$out" 2>/dev/null
-    LOG "No decloak, no handshake"
+    rm -f "$pcap_file" 2>/dev/null
+    LOG "No decloak, no handshake - pcap discarded"
     ALERT "Hidden SSID not decloaked and no handshake captured.
 Make sure a client is connected to the AP, then retry.
-Raw pcap kept: $pcap_file"
+Nothing saved (empty capture discarded)."
 fi
 exit 0
