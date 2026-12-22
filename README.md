@@ -1,77 +1,47 @@
-# WiFi Pineapple Pager Payloads
+# Pineapple Pager
 
-This is where I keep the payloads I write for the Hak5 WiFi Pineapple Pager.
+Everything I've made for the Hak5 WiFi Pineapple Pager, in one place — my payloads, my theme, and my captive-portal templates. It's organized by what the thing is, so you can find it without hunting.
 
-Everything here is meant for work I'm authorized to do, and if you pulled this repo the same goes for you — only point it at networks and devices you own or have signed permission to test.
+Everything here is for work I'm authorized to do, and if you cloned this the same goes for you — only point it at networks and devices you own or have signed permission to test.
 
-## What's in here
-
-### Hidden Network Reauth
-`library/recon/access_point/hidden_network_reauth/`
-
-Pulls the real name out of a hidden network and grabs its handshake. You pick the hidden AP in Recon, and the payload locks onto its channel, kicks the connected devices off so they reconnect, and captures the reconnect. Hiding an SSID only strips the name out of the beacon — it's back out in the open the moment a device reconnects, so this catches it along with a crackable handshake. It only calls it a win when it actually got that network's handshake with the name attached, and empty runs clean up after themselves so the loot folder doesn't fill with dead captures. Full write-up is in its own folder.
-
-### Evil WPA Setup
-`library/user/1personal/EvilWPA_Setup/`
-
-Stands up a fake WPA access point from one menu. Clone a nearby network's name or pick one from a list, set the WPA type, passphrase and BSSID, and it runs an AP that stays up and saves any handshakes it collects to loot. Uses the Pager's own MAC unless you turn on spoofing.
-
-### VENUS — Flytrap Rogue AP
-`library/user/1personal/venus/`
-
-An evil-twin flytrap with a live display. Scan the APs around you, clone one with a keypress, and watch the devices that get caught land on an animated spiderweb. It serves a captive portal and can pull devices in with targeted deauth.
-
-### VENOM — WPA-Enterprise Credential Harvester
-`library/user/1personal/venom/`
-
-Stands up a rogue WPA-Enterprise access point to capture the EAP identities and credentials that devices hand over when they try to connect.
-
-### Responder (Windows Credential Capture)
-`library/user/1personal/respod-windows-cred/`
-
-Runs Responder on the Pager with logging and a kill switch, to catch Windows credentials off LLMNR/NBT-NS name lookups.
-
-### Interdimensional Cable
-`library/user/1personal/interdimensional_cable/`
-
-A one-shot cast blast. It pretends to be AirPlay, Chromecast, DIAL and network printers at the same time, logs every device that comes looking, catches print jobs, and can push media out to the cast devices nearby. Also has a Scan mode that just looks, without casting.
-
-### MIRRORCAST+ — Cast & Print Honeypot
-`library/user/1personal/mirrorcast_plus/`
-
-The honeypot side of the same idea: poses as AirPlay, Chromecast, DIAL and printer services, logs the devices that probe for them, and captures print jobs sent its way.
-
-### SSID Chaos Engine+
-`library/user/1personal/ssid_chaos_plus/`
-
-Broadcasts a pile of themed network names at once. It's a name-level thing — no attack on the networks, just a wall of SSIDs built to mess with whoever's scanning.
-
-### PHONEPHREAK — Phone Number OSINT
-`library/user/1personal/phonephreak/`
-
-Phone-number recon. Give it a number and it parses and validates it, works out the country and line type, lists the format variants, builds a pack of investigation links, and can do an optional web-footprint check.
-
-### Sherlock
-`library/user/1personal/Sherlock/`
-
-Hunts down accounts tied to a username across 80+ sites.
-
-## Installing one on the Pager
-
-Each payload is a folder. You copy the whole folder onto the Pager under the matching area — the `user/1personal` ones go in `/root/payloads/`, the Recon one goes in `/root/payloads/recon/access_point/`. The quick way, with the Pager plugged in by USB or on its management WiFi:
+## How this repo is laid out
 
 ```
-scp -r library/user/1personal/venus \
-    root@172.16.52.1:/root/payloads/
+payloads/   — one folder per payload
+themes/     — Pager themes
+evilportal/ — captive-portal templates for the Evil Portal module
 ```
 
-Give it your device password when it asks. If you'd rather not use scp, drop the folder in the same spot any other way — SFTP, the Virtual Pager file tools, whatever you've got.
+Inside a payload or theme folder, the current version sits at the top so it's ready to use. If an item has had more than one release, every earlier release is kept under a `versions/` folder next to it, so anyone who needs to drop back to an older build can just grab it. Items with only one release so far don't have a `versions/` folder — there's nothing earlier to go back to yet.
 
-One thing that'll catch you out: a payload you just copied over won't show up right away. The Pager builds its payload list at boot, so reboot it after copying a folder in. When it comes back up the payload is where it belongs.
+## Payloads
+
+| Payload | What it does | Current | Older builds |
+|---|---|---|---|
+| **hidden_network_reauth** | Decloaks a hidden network's real name and grabs its handshake by forcing the connected devices to reconnect. Empty runs clean up their own capture. Runs from Recon on a selected AP. | 1.2 | 1.0, 1.1 |
+| **interdimensional_cable** | One-shot cast blast — poses as AirPlay, Chromecast, DIAL and network printers at once, logs what comes looking, catches print jobs, and can push media to nearby cast devices. Has a Scan-only mode too. | 1.3.0 | 1.1.0, 1.2.0 |
+| **EvilWPA_Setup** | Stands up a fake WPA access point from one menu — clone a nearby name or pick from a list, set the type/passphrase/BSSID, and it saves any handshakes it collects. | 1.0 | — |
+| **venus** | Evil-twin flytrap with a live display: clone a nearby AP, watch caught devices land on an animated spiderweb, serve a captive portal, and lure clients with targeted deauth. | 1.0.0 | — |
+| **venom** | Rogue WPA-Enterprise AP that captures the EAP identities and credentials devices hand over when they try to connect. | 1.0 | — |
+| **respod-windows-cred** | Runs Responder on the Pager with logging and a kill switch, to catch Windows credentials off LLMNR/NBT-NS lookups. | 1.0 | — |
+| **mirrorcast_plus** | The honeypot side of the cast idea: poses as AirPlay/Chromecast/DIAL/printer services, logs probes, and captures print jobs. | 1.1.0 | — |
+| **ssid_chaos_plus** | Broadcasts a wall of themed network names at once — name-level only, no attack on the networks. | 1.1 | — |
+| **phonephreak** | Phone-number recon: parse/validate a number, work out country and line type, list format variants, and build a pack of investigation links. | 1.0.0 | — |
+| **Sherlock** | Hunts down accounts tied to a username across 80+ sites. | 1.6 | — |
+
+Each payload folder has its own README with how to install it on the Pager and how to run it. `hidden_network_reauth` installs under `recon/access_point` and runs from Recon; the rest are user payloads.
+
+## Themes
+
+- **rick_and_morty** — a full Rick and Morty theme for the Pager. The folder has the theme itself, a color-palette preview, and screenshots of how it looks across the Pager's screens. See `themes/README.md`.
+
+## Evil Portal templates
+
+`evilportal/` holds 35 captive-portal templates for the Pager's Evil Portal module — airlines, hotels, coffee shops, carriers and more. Each is its own folder you can point the module at. See `evilportal/README.md`. These impersonate real brand login pages and are for authorized testing only.
 
 ## How these got built
 
-The attacks and the flow are mine, worked out and tested on my own gear before anything landed here. I had an AI assistant help with the boilerplate and with checking command syntax against the Pager's own tooling, but the design, the scope, and the on-hardware testing are mine.
+The attacks, the themes and the flow are mine, worked out and tested on my own gear. I had an AI assistant help with boilerplate and with checking command syntax against the Pager's own tooling, but the design, the scope, and the on-hardware testing are mine.
 
 ## Support
 
@@ -79,4 +49,4 @@ If something here saved you time on a job, you can throw a few bucks my way: htt
 
 ## Legal
 
-Several of these transmit deauthentication frames, stand up rogue access points, or capture credentials and handshakes. Run them only against networks and devices you own or have written authorization to test. What you do with them is on you.
+A lot of what's in here transmits deauthentication frames, stands up rogue access points, or captures credentials, handshakes and logins. Run it only against networks and devices you own or have written authorization to test. What you do with it is on you.

@@ -1,3 +1,10 @@
 * text=auto eol=lf
 *.sh text eol=lf
 payload.sh text eol=lf
+
+# binaries and images are never line-ending converted
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.so binary

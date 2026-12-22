@@ -1,0 +1,27 @@
+# Rick and Morty — WiFi Pineapple Pager Theme
+
+**Author:** DaGromflomite
+**Theme version:** 2.0.0
+**Framework:** 0.9 (forked from the official `wargames` default)
+
+A Rick and Morty portal-green theme for the Hak5 WiFi Pineapple Pager.
+
+## What's themed
+- **Color palette** remapped to show-accurate colors — portal green `#97ce4c`,
+  Rick-hair cyan, Morty yellow, portal pink, lab/TARDIS blue, garage brown.
+- **Boot splash** — Season 7 scene (4-frame static).
+- **Dashboard wallpaper** — "Rick and Morty" Breaking-Bad title art.
+- **Settings icon** — DaGromflomite Gromflomite avatar.
+- All other screens inherit the `wargames` layout recolored by the new palette.
+
+## Known limitations
+- Boot "animation" is currently a static splash (4 identical frames).
+- Screens other than the dashboard/boot still use the base art, recolored via palette only.
+- Not guaranteed across Pager firmware versions — developed against the wargames 2.0.0 / framework 0.9 baseline.
+
+## Install
+Copy this folder to `/root/themes/` on the Pager, then pick it under
+**Settings > Display > Theme**. (Editing under `/lib/pager/themes/` has no effect.)
+
+## Note
+Personal theme — contains show artwork used privately for the device owner. Do not redistribute the bundled character art.
