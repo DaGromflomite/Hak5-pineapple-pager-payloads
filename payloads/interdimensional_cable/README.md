@@ -30,10 +30,16 @@ See `USER_GUIDE.md` for the plain-English version and the rest of the limits
 ## Flow
 1. **Where are the targets?** — "On a network I joined" (client radio) or
    "Connected to the Pager's own AP" (auto-picks the interface).
-2. **Scan or Blast?** — the menu opens on **Scan** (highlighted): it finds what's
-   on the network and sends nothing, listing the TVs and speakers you can cast to
-   first (with what each one is and how it can be cast — a file, or YouTube on a
-   Roku), then everything else it saw. **Blast** runs the cast; **Exit** quits.
+2. **Wake, Scan or Blast?** — the menu opens on **Wake** (highlighted):
+   - **Wake** — scans the network and sends Wake-on-LAN to every device, casting
+     nothing. Self-contained (the scan is part of this step); reports how many it
+     found and woke. Use it to power the room on without playing anything.
+   - **Scan** — finds what's on the network and sends nothing, listing the TVs and
+     speakers you can cast to first (with what each one is and how it can be cast —
+     a file, or YouTube on a Roku), then everything else it saw.
+   - **Blast** — runs the cast (wakes first, then casts to everything).
+   - **Exit** — quits.
+
    The menu comes back after each run.
 3. **Pick what the file-cast devices play** (Chromecast / DLNA / AirPlay) — a
    local file from `/mmc/media/interdimensional_cable`, a saved stream URL, or a
@@ -48,8 +54,12 @@ See `USER_GUIDE.md` for the plain-English version and the rest of the limits
 ## Blast behavior (automatic — no per-device setup)
 - **Wake-on-LAN first** — before scanning, it ARP-sweeps the /24 and sends WoL
   magic packets to every MAC, so sleeping-but-networked devices power on and join
-  the cast. (WoL only turns devices *on*; it disrupts nothing. Truly powered-off/
-  unplugged devices can't be reached.)
+  the cast. It also remembers MACs seen earlier in the session (RAM only, cleared
+  on power-off), sends a direct packet to each known address as well as the
+  broadcast, and repeats the burst, so a device that already dozed off still gets
+  woken. (WoL only turns devices *on*; it disrupts nothing. A device wakes only if
+  Wake-on-LAN is enabled on it — e.g. an LG TV needs Quick Start+ and "Turn on via
+  Wi-Fi". Truly powered-off/unplugged devices can't be reached.)
 - **Max volume on every target** — Chromecast/Nest get `SET_VOLUME` 1.0, DLNA gets
   `RenderingControl SetVolume` 100 (best-effort), Roku TVs get a `VolumeUp` burst.
   Always on; every discovered device, no opt-in. (AirPlay/DIAL have no clean volume path.)

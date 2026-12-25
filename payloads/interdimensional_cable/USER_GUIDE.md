@@ -57,7 +57,13 @@ It asks a few short questions, then does the rest.
    - "Connected to the Pager's own AP" — the TVs are on the Pager's WiFi instead.
    - "Pick interface manually" — only if the first two guess wrong.
 
-2. **Scan or Blast?** The menu opens on **Scan**:
+2. **Wake, Scan or Blast?** The menu opens on **Wake**:
+   - **"Wake - power on devices, no cast"** — scans the network and sends
+     Wake-on-LAN to every device, playing nothing. It's self-contained (the scan
+     happens as part of this step), and reports how many devices it found and
+     woke. Use it to turn the room on without casting. A device only wakes if
+     Wake-on-LAN is enabled on it (an LG TV needs Quick Start+ and "Turn on via
+     Wi-Fi").
    - **"Scan - show devices, no attack"** — just looks. Set how long to search
      (5–120 seconds; twenty is fine) and it lists what's on the network and
      sends nothing. The TVs and speakers you can cast to come first, with what

@@ -35,7 +35,7 @@ import sys
 import threading
 import time
 
-VERSION = "1.2.0"
+VERSION = "1.4.0"
 
 MDNS_ADDR = "224.0.0.251"
 MDNS_PORT = 5353
@@ -2198,10 +2198,49 @@ def wol_packet(mac):
     return b"\xff" * 6 + mac_bytes * 16
 
 
+def _wake_cache_path(args):
+    # RAM-backed: /tmp is tmpfs on OpenWrt, so this remembered-MAC list persists
+    # while the Pager stays powered on (a DUT that dozed off mid-session still
+    # gets woken) but CLEARS automatically on every power-off / reboot. No stale
+    # MACs carry across days or across networks.
+    return "/tmp/interdimensional_cable/known_macs.txt"
+
+
+def _load_wake_cache(path):
+    """Read remembered MAC<TAB>IP lines. A device seen while awake stays here so
+    it can be woken later even once it has dropped out of the live ARP table."""
+    macs = {}
+    try:
+        with open(path) as f:
+            for line in f:
+                p = line.split()
+                if p and p[0].count(":") == 5:
+                    macs[p[0].lower()] = p[1] if len(p) > 1 else ""
+    except Exception:
+        pass
+    return macs
+
+
+def _save_wake_cache(path, macs):
+    import os
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as f:
+            for mac, ip in sorted(macs.items()):
+                f.write("%s\t%s\n" % (mac, ip))
+    except Exception:
+        pass
+
+
 def mode_wake(args):
     """Wake sleeping-but-networked devices: find MACs on the local /24 and send
     them Wake-on-LAN magic packets, so WoL-armed devices power on before a cast.
-    This only powers devices ON (a signal they opt into); it disrupts nothing."""
+    This only powers devices ON (a signal they opt into); it disrupts nothing.
+
+    A fully-asleep TV often drops out of the ARP table, so a one-shot sweep never
+    sees it. We therefore remember every MAC we have ever seen (known_macs.txt in
+    the loot dir) and always wake that list too, send a directed packet to each
+    known IP as well as the broadcast, and repeat the burst for lossy Wi-Fi."""
     import subprocess
     ip = interface_ip(args.iface)
     base = ".".join(ip.split(".")[:3])
@@ -2226,23 +2265,42 @@ def mode_wake(args):
                     macs.setdefault(c[3].lower(), c[0])
     except Exception:
         pass
+    live = len(macs)
+    # Merge in every device we have remembered from earlier (awake) runs, then
+    # persist the union so today's live devices are known next time.
+    cache_path = _wake_cache_path(args)
+    cached = _load_wake_cache(cache_path)
+    for mac, cip in cached.items():
+        if mac not in macs or not macs[mac]:
+            macs[mac] = cip
+    _save_wake_cache(cache_path, macs)
+
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
     bcast = "%s.255" % base
-    n = 0
-    for mac in macs:
+    # Build the destination list per MAC once.
+    plan = []
+    for mac, mip in macs.items():
         try:
             pkt = wol_packet(mac)
         except Exception:
             continue
-        for dest in (("255.255.255.255", 9), (bcast, 9), (bcast, 7)):
-            try:
-                sock.sendto(pkt, dest)
-            except OSError:
-                pass
-        n += 1
+        dests = [("255.255.255.255", 9), (bcast, 9), (bcast, 7)]
+        if mip and mip.count(".") == 3:
+            dests += [(mip, 9), (mip, 7)]
+        plan.append((pkt, dests))
+    # Repeat the whole burst a few times; WoL over Wi-Fi is lossy.
+    for _round in range(3):
+        for pkt, dests in plan:
+            for dest in dests:
+                try:
+                    sock.sendto(pkt, dest)
+                except OSError:
+                    pass
+        time.sleep(0.4)
     sock.close()
-    print("WoL sent to %d device(s) on %s.0/24" % (n, base), flush=True)
+    print("WoL sent to %d device(s) (%d live, %d remembered) on %s.0/24 x3"
+          % (len(plan), live, len(cached), base), flush=True)
     return 0
 
 

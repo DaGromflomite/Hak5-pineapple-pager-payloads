@@ -1,5 +1,26 @@
 # Changelog — Interdimensional Cable/Audio & mirrorcast+ cast-blast
 
+## v1.4.0 (2026-12-25) — Wake-only action + smarter wake
+
+- **New menu action: "Wake - power on devices, no cast"** (now the first choice).
+  It scans the network and sends Wake-on-LAN to every device it finds, but casts
+  nothing. Self-contained — the scan is part of selecting Wake, so you never have
+  to run Scan or Blast first. Reports how many devices it found and woke.
+- **Smarter wake.** A device that is already fully asleep drops out of the ARP
+  table, so a one-shot scan can't see it. The wake now remembers every MAC it has
+  seen while the Pager is on and wakes that list too, sends a direct packet to
+  each known address on top of the broadcast, and repeats the burst three times
+  (Wi-Fi drops packets). The boot wait before a blast went from 6s to 12s so slow
+  panels (e.g. an LG) have time to come up.
+- **Remembered-MAC list is RAM-only.** It lives in `/tmp` (cleared on every
+  power-off/reboot), so nothing carries across days or across networks.
+- **Startup authorization prompt removed** — the payload goes straight to the menu.
+
+The wake only *sends* the power-on signal; a device wakes only if Wake-on-LAN is
+enabled on it (for an LG TV: Quick Start+ and "Turn on via Wi-Fi"). Nothing about
+any specific device is baked in — it wakes whatever is on whatever network it runs
+on. v1.3.0 is kept under `versions/1.3.0/` for downgrade.
+
 ## v1.3.0 (2026-12-21) — Scan: see the room without casting
 
 The payload now opens on a menu instead of jumping straight to the blast:

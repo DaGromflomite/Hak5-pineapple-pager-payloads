@@ -2,7 +2,7 @@
 # Title: Interdimensional Cable/Audio - one-shot cast blast to every device
 # Description: Impersonates AirPlay, DIAL, Chromecast and IPP printers on mDNS/SSDP, logs discovery probes, captures print jobs, and can push media to nearby cast devices.
 # Author: sinXne0
-# Version: 1.3.0
+# Version: 1.4.0
 # Category: user/interception
 # Firmware: 2.0.0-stable or newer
 # Requires: python3-light (python3-openssl for Chromecast castjack)
@@ -69,7 +69,7 @@ MEDIA_URL=""       # the external http(s) media URL when MEDIA_IS_URL=1
 BLAST_LEAD_SLOW=4   # head start (s) for Roku/DIAL before the fast devices
 BLAST_LEAD_MED=1    # extra pause (s) before DLNA/AirPlay
 MAXVOL=""          # set to 1 to max volume on every cast target
-BLAST_WAKE_WAIT=6  # seconds to let Wake-on-LAN devices boot before scanning
+BLAST_WAKE_WAIT=12  # seconds to let Wake-on-LAN devices boot before scanning
 
 # === PATHS ===
 SCRIPT_SOURCE="${BASH_SOURCE[0]:-$0}"
@@ -169,31 +169,6 @@ check_for_stop() {
         fi
     fi
     return 1
-}
-
-# === AUTHORIZATION GATE ===
-scope_gate() {
-    LOG "red" "=========================================="
-    LOG "red" "          AUTHORIZED TESTING ONLY"
-    LOG "red" "=========================================="
-    LOG ""
-    LOG "Interdimensional Cable/Audio advertises fake cast and print"
-    LOG "devices on this network and logs every"
-    LOG "client that probes them."
-    LOG ""
-    LOG "Use only on networks you own or have"
-    LOG "written permission to test."
-    LOG ""
-    resp=$(CONFIRMATION_DIALOG "I confirm I have written authorization to test this network.")
-    rc=$?
-    case $rc in
-        "${DUCKYSCRIPT_REJECTED:-__rejected}"|"${DUCKYSCRIPT_ERROR:-__error}")
-            return 1
-            ;;
-    esac
-    confirmed "$resp" || return 1
-    LOG "green" "Authorization confirmed."
-    return 0
 }
 
 # === DEPENDENCIES ===
@@ -1083,6 +1058,35 @@ pick_link() {
     esac
 }
 
+run_wake() {
+    # Wake-on-LAN only: scan the network for devices, then power them all on.
+    # Casts nothing. Self-contained - no need to run Scan or Blast first; the
+    # engine's own arp-scan sweep finds the MACs as part of this step.
+    local out woke live
+    LED CYAN 2>/dev/null
+    LOG "cyan" "Scanning $IFACE for devices,"
+    LOG "cyan" "then waking them (Wake-on-LAN)..."
+    LOG ""
+    LOG "No media is cast - power-on only."
+    LOG "This can take ~30s while it scans."
+    LOG ""
+    out=$(python3 "$ENGINE" wake --iface "$IFACE" 2>&1)
+    woke=$(printf '%s' "$out" | grep -o 'WoL sent to [0-9]*' | grep -o '[0-9]*' | head -n1)
+    live=$(printf '%s' "$out" | grep -o '([0-9]* live'     | grep -o '[0-9]*' | head -n1)
+    [ -z "$woke" ] && woke=0
+    [ -z "$live" ] && live=0
+    LOG "green" "Found $live device(s) on the network."
+    LOG "green" "Wake sent to $woke device(s)."
+    LOG ""
+    LOG "A device only wakes if Wake-on-LAN is"
+    LOG "enabled on it (e.g. LG TV: Quick Start+"
+    LOG "and Turn on via Wi-Fi)."
+    LED GREEN 2>/dev/null
+    WAIT_FOR_INPUT
+    LED WHITE 2>/dev/null
+    return 0
+}
+
 run_blast() {
     local seconds total i resp yt tag kind dip dname dverdict played
 
@@ -1289,12 +1293,6 @@ LOG "cyan" "  one-shot cast blast to every device"
 LOG "cyan" "=============================================="
 LOG ""
 
-if ! scope_gate; then
-    LOG "yellow" "Authorization not confirmed. Exiting."
-    LED WHITE 2>/dev/null
-    exit 1
-fi
-
 if [ -z "$PAYLOAD_DIR" ] || [ ! -f "$ENGINE" ]; then
     LED RED 2>/dev/null
     ALERT "mirrorcast.py engine not found.\n\nExpected in /root/payloads/user/1personal/interdimensional_cable"
@@ -1317,11 +1315,13 @@ mkdir -p "$LOOTDIR"
 while true; do
     LED WHITE 2>/dev/null
     mode=$(LIST_PICKER "Interdimensional Cable/Audio" \
+        "Wake - power on devices, no cast" \
         "Scan - show devices, no attack" \
         "Blast - cast to every device" \
         "Exit" \
-        "Scan - show devices, no attack")
+        "Wake - power on devices, no cast")
     case "$mode" in
+        "Wake"*)  run_wake ;;
         "Scan"*)  run_scan ;;
         "Blast"*) run_blast ;;
         *) break ;;
